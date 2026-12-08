@@ -59,6 +59,10 @@ func TestSeenDoesNotExposePrivateOrCrossNetworkRecords(t *testing.T) {
 	if _, err := db.Get("seen", seenKey("second", "#test", "Alice")); err != storage.ErrNotFound {
 		t.Fatal("network isolation failed")
 	}
+	// Drain closes the old queue. Use a new one for the remaining lookups,
+	// rather than relying on a stopped worker accepting more messages.
+	b.Queue = bot.NewQueue(1, 1, func(message bot.Outgoing) { sent <- message.Text })
+	defer b.Queue.Drain(context.Background())
 	// Legacy records cannot distinguish networks or prove a public origin.
 	db.Set("seen", "bob", record{Nick: "Bob", Channel: "Echo", Text: "legacy private content"})
 	p.Handle(b, bot.Message{Nick: "tester", Target: "#test", IsChannel: true, Text: "!seen Bob"})
