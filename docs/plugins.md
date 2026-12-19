@@ -1491,10 +1491,31 @@ in-flight Assist answer. If an origin refresh loses that context, a complete
 attributed snippet is retained instead. This lexical safeguard applies to
 search excerpts, not to generated Assist paraphrases.
 
-Lightweight attempts still retain the 300 ms normalized retry and a final
-original-question recovery request after 500 ms. Their original budget reserve
-is confined to that lane; it no longer delays independent providers. All waits
-and requests respect the overall timeout, and failed lookups are not cached.
+The first pass retains the 300 ms normalized retry and an original-question
+request after 500 ms. Fast empty replies can exhaust those attempts before a
+generated answer is ready. For request budgets of at least 12 seconds, GoBot
+starts recovery with four seconds still left inside the original deadline if
+initial providers are still pending. Those providers retain their original
+deadlines and may still supply the winning answer.
+
+If every initial provider misses earlier, recovery starts then instead. Budgets
+of at least six seconds with two seconds still remaining allow one HTTP-only
+recovery pass after a 750 ms pause. It revisits the original question up to
+three times, with 800 ms and 1.5 second
+gaps, and caps each Assist attempt at 1.2 seconds. Enabled free HTTP fallbacks
+race alongside it; another browser pass is never launched. After the pause,
+recovery work has a four-second cap and never extends the original command
+deadline. There are at most six lightweight Assist page attempts per command, each of which may
+also fetch one preload script. Successful first-pass answers do not wait for
+recovery. Short deadlines and disabled providers keep their opt-outs.
+
+HTTP 401, 403, and 429 responses, and HTTP 503 responses with `Retry-After`,
+stop further lightweight Assist requests for that command, including recovery;
+independent fallbacks remain available. This does not bypass provider challenges
+or retry indefinitely. All workers are canceled and joined before returning,
+failed lookups are not cached, and a recovered answer still produces one normal
+IRC reply with the existing cooldown, source, sanitization, and length limits.
+No paid service, new API key, or configuration change is required.
 
 The plugin is configured under `plugins.ask`:
 

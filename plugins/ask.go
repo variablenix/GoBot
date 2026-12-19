@@ -249,7 +249,7 @@ func (p *Ask) findSourceSequential(ctx context.Context, question string, cfg bot
 	lookupCtx, cancel := askInitialLookupContext(ctx)
 	source, ok := p.findSourceOnce(lookupCtx, question, cfg)
 	cancel()
-	if ok || ctx.Err() != nil {
+	if ok || ctx.Err() != nil || askAssistStopped(ctx) {
 		return source, ok
 	}
 	// An answer may become available after the initial requests. Revisit the
@@ -819,6 +819,9 @@ func askDuckDuckGoSearchAssist(ctx context.Context, question string) (askSource,
 	// and request context limits.
 	queries := askSearchAssistQueryVariants(question)
 	for attempt := 0; attempt < 2; attempt++ {
+		if askAssistStopped(ctx) {
+			break
+		}
 		if attempt > 0 && !askWaitForRetry(ctx, 300*time.Millisecond) {
 			break
 		}
@@ -890,6 +893,9 @@ func askSearchAssistQueryVariants(question string) []string {
 var askVersusPattern = regexp.MustCompile(`(?i)\bvs\b\.?`)
 
 func askDuckDuckGoSearchAssistOnce(ctx context.Context, question, fallbackURL string) (askSource, bool) {
+	if ctx.Err() != nil || askAssistStopped(ctx) {
+		return askSource{}, false
+	}
 	pageURL := duckDuckGoSearchAssistURL(question)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
 	if err != nil {
@@ -903,6 +909,7 @@ func askDuckDuckGoSearchAssistOnce(ctx context.Context, question, fallbackURL st
 		return askSource{}, false
 	}
 	defer res.Body.Close()
+	stopAskAssistOnRefusal(ctx, res)
 	if !askHTTPSuccess(res.StatusCode) {
 		return askSource{}, false
 	}
@@ -931,6 +938,7 @@ func askDuckDuckGoSearchAssistOnce(ctx context.Context, question, fallbackURL st
 		return askSource{}, false
 	}
 	defer assistRes.Body.Close()
+	stopAskAssistOnRefusal(ctx, assistRes)
 	if !askHTTPSuccess(assistRes.StatusCode) {
 		return askSource{}, false
 	}
@@ -939,6 +947,19 @@ func askDuckDuckGoSearchAssistOnce(ctx context.Context, question, fallbackURL st
 		return askSource{}, false
 	}
 	return parseDuckDuckGoSearchAssist(string(assistBody), fallbackURL)
+}
+
+// Refusals and throttling are not empty generated answers. Stop lightweight
+// Assist retries for this command, while leaving independent fallbacks usable.
+func stopAskAssistOnRefusal(ctx context.Context, res *http.Response) {
+	if res.StatusCode != http.StatusUnauthorized && res.StatusCode != http.StatusForbidden &&
+		res.StatusCode != http.StatusTooManyRequests &&
+		!(res.StatusCode == http.StatusServiceUnavailable && strings.TrimSpace(res.Header.Get("Retry-After")) != "") {
+		return
+	}
+	if state, ok := ctx.Value(askAssistStopKey{}).(*askAssistStopState); ok {
+		state.stopped.Store(true)
+	}
 }
 
 func askSearchAssistPreloadURL(page []byte, pageURL string) string {
