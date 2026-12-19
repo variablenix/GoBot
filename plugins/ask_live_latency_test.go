@@ -28,7 +28,12 @@ func TestLiveAskLatency(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			started := time.Now()
-			source, found := (&Ask{}).findSource(ctx, question, bot.PluginConfig{})
+			cfg := bot.PluginConfig{}
+			if os.Getenv("GOBOT_LIVE_ASK_PUBLIC_SEARCH_ONLY") == "1" {
+				cfg = bot.PluginConfig{"search_assist_enabled": false, "search_assist_browser_enabled": false,
+					"duckduckgo_enabled": false, "wikidata_fallback": false}
+			}
+			source, found := (&Ask{}).findSource(ctx, question, cfg)
 			t.Logf("provider=%s found=%t elapsed_ms=%d", source.Provider, found, time.Since(started).Milliseconds())
 			if !found || source.Summary == "" {
 				t.Fatal("no sourced answer within the command deadline")
