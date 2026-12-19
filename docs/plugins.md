@@ -1445,6 +1445,21 @@ unavailable or presents an anti-automation challenge, open-ended, procedural,
 opinion, comparison, and controversy questions also use the bounded Bing
 public-search fallback described below.
 
+Simple named-subject questions also use that public-search fallback when Instant
+Answers and structured Wikidata lookups have no answer, before the final
+Wikipedia attempt. A subject does not need an encyclopedia entry to receive a
+cited excerpt. These results must mention the requested subject as whole words;
+an unrelated first result is not accepted. If an origin page loses the subject
+context, a relevant search snippet is retained instead. `search_results_enabled`
+controls this path too; relationship and date questions keep their existing
+intent-specific checks.
+
+[Duck.ai chat and Search Assist](https://duckduckgo.com/duckduckgo-help-pages/results/ai-assisted-answers)
+are separate features. GoBot reads accessible
+Search Assist answers; it does not fetch a user's Duck.ai conversation or
+guarantee the same wording as a chat model. Public-result fallbacks are cited
+source excerpts, not relabeled AI answers. Provider challenges are not bypassed.
+
 Price and comparison questions such as `!ask how much do dirt bikes cost vs GoKarts?`
 use Search Assist or attributed web excerpts, never a generic entity description
 as a substitute for the comparison. A bounded comparison retry normalizes `vs`
@@ -1512,7 +1527,7 @@ rejected. The response is sanitized,
 limited to one IRC line, and includes a cited source link when available.
 If DuckDuckGo's rendered page is unavailable or presents an anti-automation
 challenge, GoBot makes one bounded Bing public-search result lookup for
-open-ended, procedural, opinion, comparison, and controversy questions, then
+open-ended, procedural, opinion, comparison, controversy, and definition questions, then
 applies the same relevance, URL-safety, and excerpt rules.
 Each provider has a bounded sub-timeout so a slow Search Assist request cannot
 consume the entire lookup window; transient DuckDuckGo Instant Answer failures

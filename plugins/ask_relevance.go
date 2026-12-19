@@ -5,6 +5,36 @@ import (
 	"unicode"
 )
 
+func askNeedsDefinitionAnswer(question string) bool {
+	return askFocusedTerm(question) != "" && !askNeedsWebResultAnswer(question) &&
+		!askNeedsRelationshipAnswer(question) && !askNeedsTemporalAnswer(question)
+}
+
+func askSearchResultRelevant(question, excerpt string) bool {
+	return askComparisonRelevant(question, excerpt) && askDefinitionRelevant(question, excerpt)
+}
+
+// Named-entity fallbacks must mention the requested subject, not just rank
+// first in search. Use whole words so Go does not match Google or GoKart.
+// Assist paraphrases and structured entity providers retain their own rules.
+func askDefinitionRelevant(question, excerpt string) bool {
+	if !askNeedsDefinitionAnswer(question) {
+		return true
+	}
+	words := make(map[string]struct{})
+	for _, word := range strings.FieldsFunc(strings.ToLower(excerpt), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsNumber(r)
+	}) {
+		words[word] = struct{}{}
+	}
+	for _, term := range strings.Fields(askFocusedTerm(question)) {
+		if _, found := words[term]; !found {
+			return false
+		}
+	}
+	return true
+}
+
 // A search excerpt about only one side must not win a comparison query over
 // an in-flight Assist answer. This is a conservative lexical check for weak
 // search-result fallbacks, not a filter on generated Assist paraphrases.

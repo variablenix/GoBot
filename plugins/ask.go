@@ -361,6 +361,17 @@ func (p *Ask) findSourceOnce(ctx context.Context, question string, cfg bot.Plugi
 		}
 		cancel()
 	}
+	// A named subject need not have an Instant Answer or an encyclopedia
+	// entry. Keep public search available for definitions too, without
+	// treating a generic definition as a relationship or date answer.
+	if cfg.Bool("search_results_enabled", true) && askNeedsDefinitionAnswer(question) {
+		stepCtx, cancel := askStepContext(ctx, 1800*time.Millisecond)
+		if source, ok := askBingSearch(stepCtx, question); ok {
+			cancel()
+			return source, true
+		}
+		cancel()
+	}
 	if deferredWebResultFound {
 		return deferredWebResult, true
 	}
@@ -1098,7 +1109,7 @@ func selectAskSearchResult(question string, results []askRenderedSearchResult) (
 		if result.Title == "" || !validPublicHTTPURL(result.URL) {
 			continue
 		}
-		if !askComparisonRelevant(question, result.Title+" "+result.Snippet) {
+		if !askSearchResultRelevant(question, result.Title+" "+result.Snippet) {
 			continue
 		}
 		parsedURL, _ := url.Parse(result.URL)
@@ -1313,14 +1324,14 @@ func fetchAskSearchResult(ctx context.Context, result askRenderedSearchResult, q
 			if readErr == nil {
 				if excerpt := extractAskHTMLExcerpt(body, result.Snippet, result.Title, strings.Fields(askFocusedTerm(question))); excerpt != "" {
 					summary := formatAskSearchResultSummary(result.Title, excerpt)
-					if askComparisonRelevant(question, summary) {
+					if askComparisonRelevant(question, summary) && askDefinitionRelevant(question, excerpt) {
 						return askSource{Title: result.Title, Summary: summary, URL: result.URL, Provider: "search_result"}, true
 					}
 				}
 			}
 		}
 	}
-	if result.Snippet != "" && askComparisonRelevant(question, result.Title+" "+result.Snippet) {
+	if result.Snippet != "" && askSearchResultRelevant(question, result.Title+" "+result.Snippet) {
 		return askSource{Title: result.Title, Summary: formatAskSearchResultSummary(result.Title, result.Snippet), URL: result.URL, Provider: "search_result"}, true
 	}
 	return askSource{}, false
