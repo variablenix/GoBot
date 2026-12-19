@@ -5,7 +5,7 @@ systemd service, and using Docker.
 
 ## Requirements
 
-- Go `1.26.11+` (or `1.27.4+` when using the Go 1.27 series)
+- Go `1.26.12+` (or `1.27.5+` when using the Go 1.27 series)
 - a writable filesystem for the BoltDB database
 - network access to the IRC servers
 - optionally, Docker and Docker Compose
@@ -42,9 +42,10 @@ make test
 Configuration-only changes require a restart. Code changes require a new
 build before restarting.
 
-Use a patched Go toolchain when rebuilding. Go 1.26.11 and 1.27.4 include
-standard library and toolchain security fixes. An existing binary retains its
-old standard library until it is rebuilt and the service is restarted.
+Use a patched Go toolchain when rebuilding. Go 1.26.12 and 1.27.5 include
+December 2026 security fixes for HTTP handling and JSON decoding. An existing
+binary retains its old standard library until it is rebuilt and the service is
+restarted.
 
 ## First-run workflow
 
