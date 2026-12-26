@@ -143,9 +143,33 @@ func validListenBrainzUser(user string) bool {
 
 type listenBrainzListen struct {
 	Metadata struct {
-		Track  string `json:"track_name"`
-		Artist string `json:"artist_name"`
+		Track  string             `json:"track_name"`
+		Artist string             `json:"artist_name"`
+		Source listenBrainzSource `json:"additional_info"`
 	} `json:"track_metadata"`
+}
+
+type listenBrainzSource struct{ lounge24 bool }
+
+func (s *listenBrainzSource) UnmarshalJSON(raw []byte) error {
+	*s = listenBrainzSource{}
+	var fields struct {
+		MediaPlayer      json.RawMessage `json:"media_player"`
+		SubmissionClient json.RawMessage `json:"submission_client"`
+	}
+	// Source fields are optional. Ignore malformed types without turning a
+	// previously valid track into an API failure. Retain only a value flag so
+	// cached results have no shared mutable metadata or supplied URLs.
+	if json.Unmarshal(raw, &fields) == nil {
+		for _, field := range []json.RawMessage{fields.MediaPlayer, fields.SubmissionClient} {
+			var name string
+			if json.Unmarshal(field, &name) == nil && strings.EqualFold(strings.TrimSpace(name), "Lounge24 Radio") {
+				s.lounge24 = true
+				break
+			}
+		}
+	}
+	return nil
 }
 
 func formatListenBrainz(target, username string, listens []listenBrainzListen, playing bool, suffix string) string {
@@ -159,6 +183,10 @@ func formatListenBrainz(target, username string, listens []listenBrainzListen, p
 		}
 		text = fmt.Sprintf("%s %s %q by %s", cleanTerminalText(username), status,
 			cleanTerminalText(listens[0].Metadata.Track), cleanTerminalText(listens[0].Metadata.Artist))
+		if listens[0].Metadata.Source.lounge24 {
+			// A fixed ASCII label is terminal-safe and survives title truncation.
+			text = "[Lounge24 Radio] " + text
+		}
 	}
 	return boundListenBrainzReply(target, username, "🎵 "+text, suffix)
 }

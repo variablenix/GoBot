@@ -842,6 +842,13 @@ network, for your authenticated account (or your nickname when unauthenticated):
 
 The response reports the current track, falling back to the most recently
 played track, with a ListenBrainz profile link when it fits one IRC line.
+If `track_metadata.additional_info.media_player` or `submission_client` is
+`Lounge24 Radio` (case-insensitive, ignoring surrounding whitespace), the reply
+includes the fixed ASCII label `[Lounge24 Radio]` before the username. This uses
+the listen's submitted source metadata, never its title, artist, username, or
+URLs. Other sources keep their existing output. The label does not change
+`is listening to` for current tracks or `last played` for history; absent or
+malformed optional source metadata is ignored without failing the lookup.
 An empty recent history is reported explicitly. If the optional now-playing
 endpoint fails or stalls, GoBot still tries recent listens and marks the result
 `now playing unavailable` rather than claiming it is current. The first request

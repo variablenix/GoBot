@@ -313,7 +313,8 @@ func TestLiveListenBrainz(t *testing.T) {
 	if !strings.Contains(reply, "https://listenbrainz.org/user/") || !successfulListenBrainzReply(reply) {
 		t.Fatalf("public lookup did not return a profile: %s", reply)
 	}
-	t.Logf("public lookup succeeded (recent-listen fallback: %t)", strings.Contains(reply, "now playing unavailable"))
+	t.Logf("public lookup succeeded (recent-listen fallback: %t, Lounge24 label: %t)",
+		strings.Contains(reply, "now playing unavailable"), strings.HasPrefix(reply, "🎵 [Lounge24 Radio] "))
 }
 
 func successfulListenBrainzReply(reply string) bool {
