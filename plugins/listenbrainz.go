@@ -9,8 +9,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -180,21 +182,119 @@ type listenBrainzClient struct {
 	gate  chan struct{}
 	slots chan struct{}
 	next  time.Time // accessed only while holding gate
+	mu    sync.Mutex
+	cache map[string]listenBrainzCached
+	work  map[string]*listenBrainzWork
+}
+
+type listenBrainzResult struct {
+	listens            []listenBrainzListen
+	playing            bool
+	currentUnavailable bool
+	err                error
+}
+
+func (r listenBrainzResult) unpack() ([]listenBrainzListen, bool, bool, error) {
+	// Each caller owns its slice, including followers of an in-flight request.
+	return slices.Clone(r.listens), r.playing, r.currentUnavailable, r.err
+}
+
+type listenBrainzCached struct {
+	result  listenBrainzResult
+	expires time.Time
+}
+
+type listenBrainzWork struct {
+	done   chan struct{}
+	result listenBrainzResult // published by closing done
 }
 
 func newListenBrainzClient() *listenBrainzClient {
-	return &listenBrainzClient{gate: make(chan struct{}, 1), slots: make(chan struct{}, 4)}
+	return &listenBrainzClient{gate: make(chan struct{}, 1), slots: make(chan struct{}, 4),
+		cache: make(map[string]listenBrainzCached), work: make(map[string]*listenBrainzWork)}
+}
+
+// Reuse only very fresh, fully successful public-profile results across PMs,
+// channels, aliases, and networks. Defaults and IRC reply targets stay separate.
+// Failed, partial, and empty results are never cached; no stale playing status
+// is presented as current after an outage.
+func (c *listenBrainzClient) lookup(ctx context.Context, username string) ([]listenBrainzListen, bool, bool, error) {
+	for joined := 0; ; joined++ {
+		if err := ctx.Err(); err != nil {
+			return nil, false, false, err
+		}
+		c.mu.Lock()
+		now := time.Now()
+		for key, entry := range c.cache {
+			if !now.Before(entry.expires) {
+				delete(c.cache, key)
+			}
+		}
+		if entry, ok := c.cache[username]; ok {
+			c.mu.Unlock()
+			return entry.result.unpack()
+		}
+		if work, ok := c.work[username]; ok {
+			c.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return nil, false, false, ctx.Err()
+			case <-work.done:
+			}
+			if err := ctx.Err(); err != nil {
+				return nil, false, false, err
+			}
+			// A caller with a longer budget can recover once if the leader's
+			// deadline expires. Followers never cancel another caller's work.
+			if joined == 0 && (errors.Is(work.result.err, context.Canceled) || errors.Is(work.result.err, context.DeadlineExceeded)) {
+				continue
+			}
+			return work.result.unpack()
+		}
+		work := &listenBrainzWork{done: make(chan struct{})}
+		c.work[username] = work
+		c.mu.Unlock()
+
+		listens, playing, unavailable, err := c.lookupFresh(ctx, username)
+		result := listenBrainzResult{listens: listens, playing: playing, currentUnavailable: unavailable, err: err}
+		c.mu.Lock()
+		delete(c.work, username)
+		if err == nil && !unavailable && len(listens) > 0 && ctx.Err() == nil {
+			// Bound memory even if many profiles finish together. These maps
+			// contain public metadata only, never IRC accounts or messages.
+			if len(c.cache) >= 128 {
+				var oldestKey string
+				var oldest time.Time
+				for key, entry := range c.cache {
+					if oldest.IsZero() || entry.expires.Before(oldest) {
+						oldestKey, oldest = key, entry.expires
+					}
+				}
+				delete(c.cache, oldestKey)
+			}
+			c.cache[username] = listenBrainzCached{result: result, expires: time.Now().Add(5 * time.Second)}
+		}
+		work.result = result
+		close(work.done)
+		c.mu.Unlock()
+		return result.unpack()
+	}
 }
 
 // A slow optional current-track endpoint must not consume the whole command
 // budget and prevent the independent recent-listens endpoint from answering.
-func (c *listenBrainzClient) lookup(ctx context.Context, username string) ([]listenBrainzListen, bool, bool, error) {
+func (c *listenBrainzClient) lookupFresh(ctx context.Context, username string) ([]listenBrainzListen, bool, bool, error) {
 	currentBudget := 5 * time.Second
 	if deadline, ok := ctx.Deadline(); ok {
 		currentBudget = min(currentBudget, time.Until(deadline)/3)
 	}
 	currentCtx, cancelCurrent := context.WithTimeout(ctx, currentBudget)
 	listens, currentErr := c.get(currentCtx, username, "playing-now")
+	if currentErr != nil && currentCtx.Err() == nil && retryableListenBrainzError(currentErr) {
+		// Retry once inside the original current-track budget, not after the
+		// history lookup. Every attempt still honors the shared provider gate.
+		listens, currentErr = c.get(currentCtx, username, "playing-now")
+	}
 	cancelCurrent()
 	if currentErr == nil && len(listens) > 0 {
 		return listens, true, false, nil
@@ -218,7 +318,8 @@ func (c *listenBrainzClient) lookup(ctx context.Context, username string) ([]lis
 	cancelHistory()
 	if err != nil && ctx.Err() == nil && retryableListenBrainzError(err) {
 		// get still enforces the global one-request-per-second limit and any
-		// provider cooldown. No immediate retry of 429, 404, or invalid JSON.
+		// provider cooldown. Never retry 429, 404, or redirects. Invalid data
+		// is revalidated on one bounded retry, never accepted or cached as-is.
 		listens, err = c.get(ctx, username, "listens?count=1")
 	}
 	return listens, false, currentErr != nil, err
@@ -231,6 +332,9 @@ func (e listenBrainzHTTPError) Error() string {
 }
 
 func retryableListenBrainzError(err error) bool {
+	if errors.Is(err, errListenBrainzData) {
+		return true
+	}
 	var status listenBrainzHTTPError
 	if errors.As(err, &status) {
 		return status == http.StatusRequestTimeout || status >= 500

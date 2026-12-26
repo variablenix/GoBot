@@ -847,12 +847,23 @@ endpoint fails or stalls, GoBot still tries recent listens and marks the result
 `now playing unavailable` rather than claiming it is current. The first request
 uses at most five seconds (or one third of the configured overall timeout),
 leaving time for the recent-listen fallback and one bounded transient-error
-retry. Complete outages are reported honestly, with a profile link and a
+retry. A quick transient or malformed now-playing response is retried once
+within its original five-second budget; recent history also gets one bounded
+retry for transient failures or invalid data. Every response must pass the same
+validation, and missing users, redirects, and HTTP 429 responses are not retried.
+Complete outages are reported honestly, with a profile link and a
 distinct timeout message; they are never treated as an empty history.
 Metadata is cleaned for IRC and
 terminal clients, including removal of invisible variation selectors.
 Lookups share the provider's one-request-per-second limit across all networks;
 GoBot honors rate-limit reset/Retry-After headers and bounds concurrent work.
+Fully successful, nonempty public-profile results are reused for five seconds
+across PMs, channels, aliases, and networks; overlapping lookups for the same
+profile share one request sequence. Saved username preferences remain
+network/IRC-identity scoped, and each reply goes only to its requesting target.
+Errors, empty history, and partial `now playing unavailable` results are not
+cached, so they cannot mask recovery. Expired results are never served as
+current, and the in-memory cache is capped at 128 profiles.
 The timeout covers both calls and rate-limit waits (1–30 seconds; default 15).
 Upstream outages and missing users are reported without overwriting a saved
 default. Public track information can be shown in a channel: these saved

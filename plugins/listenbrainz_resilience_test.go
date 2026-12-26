@@ -118,7 +118,12 @@ func TestListenBrainzFallbackHonorsRetryAfterAndPermanentFailures(t *testing.T) 
 					return res, nil
 				})
 				reply := listenBrainzReply(t, p, "primary", "listener", "Alice", "!np music_fan")
-				if calls != 2 || strings.Contains(reply, "no recent listens") {
+				wantCalls := 2
+				if status == http.StatusOK {
+					// A malformed 200 is revalidated once, never rendered as data.
+					wantCalls = 3
+				}
+				if calls != wantCalls || strings.Contains(reply, "no recent listens") {
 					t.Fatalf("retry ignored permanent failure or provider cooldown: status=%d, calls=%d, reply=%q", status, calls, reply)
 				}
 			})
