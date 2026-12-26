@@ -43,6 +43,7 @@ Plugins are enabled or disabled under plugins.<name>.enabled in config.yaml.
 - status: public website HTTP status/response time, or local bot connection, uptime, and counters
 - xkcd: latest or numbered XKCD comics
 - listenbrainz: current or recently played ListenBrainz tracks (keyless)
+- radio: live Lounge24 Radio track and station link (keyless)
 - cats: short cat facts
 - eightball: customizable Magic 8-Ball answers
 - doobie: 3-2-1 smoke countdown with `!doobie`, `!420`, `$doobie`, or `$420`
@@ -817,6 +818,20 @@ such as `!urban yeet 2`.
 GoBot uses XKCD's official JSON interface and returns the number, title, date,
 and link. The interface supports latest and numbered comics, not full-text
 search.
+
+## Lounge24 Radio
+
+Use `!radio` in a channel or PM to see the station's current track and open the
+[Lounge24 Radio player](https://radio.aklein.studio/public/lounge24_radio).
+The command takes no arguments and reads the station's public
+[AzuraCast now-playing metadata](https://azuracast.com/docs/developers/now-playing-data/#standard-now-playing-api).
+It does not open the audio stream, use ListenBrainz, or need an account or key.
+GoBot briefly shares results across networks to limit requests. If the station
+reports that it is offline, or the track cannot be checked, the reply still
+includes the station link and does not show an old track as live.
+
+The `radio` plugin is enabled by default. Set `plugins.radio.enabled: false`
+or use a `radio: false` channel override to disable it independently of `!np`.
 
 ## ListenBrainz
 

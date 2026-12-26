@@ -23,6 +23,7 @@ func All() []bot.Plugin {
 		&Urban{},
 		&XKCD{},
 		&ListenBrainz{},
+		&Radio{},
 		&Cats{},
 		&EightBall{},
 		&Doobie{},
