@@ -44,6 +44,29 @@ func listenBrainzReply(t *testing.T, p *ListenBrainz, network, account, nick, co
 	return (<-sent).Text
 }
 
+func TestNowPlayingCommandRegistration(t *testing.T) {
+	np := 0
+	for _, p := range All() {
+		if p.Name() == "radio" || strings.Contains(p.Help(), "!radio") {
+			t.Errorf("%s still advertises the retired radio command", p.Name())
+		}
+		for _, cmd := range p.Commands() {
+			switch cmd {
+			case "radio":
+				t.Errorf("%s still registers !radio", p.Name())
+			case "np":
+				np++
+				if p.Name() != "listenbrainz" {
+					t.Errorf("unexpected !np handler: %s", p.Name())
+				}
+			}
+		}
+	}
+	if np != 1 {
+		t.Errorf("got %d !np handlers, want exactly one", np)
+	}
+}
+
 func TestListenBrainzCommandsAndRequestSafety(t *testing.T) {
 	for _, command := range (&ListenBrainz{}).Commands() {
 		t.Run(command, func(t *testing.T) {

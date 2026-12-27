@@ -49,7 +49,7 @@ func (p *ListenBrainz) Commands() []string {
 	return []string{"listenbrainz", "lb", "np", "last", "lastfm"}
 }
 func (p *ListenBrainz) Help() string {
-	return "!listenbrainz [username] — current or last-played regular track; aliases: !lb, !np, !last, !lastfm (use !radio for live radio)"
+	return "!listenbrainz [username] — current or last-played regular track; aliases: !lb, !np, !last, !lastfm"
 }
 func (p *ListenBrainz) Init(c bot.PluginConfig, db *storage.DB) error {
 	p.db = db
@@ -173,7 +173,7 @@ func (s *listenBrainzSource) UnmarshalJSON(raw []byte) error {
 	}
 	// Ignore malformed optional fields, and retain neither raw JSON nor URLs.
 	if json.Unmarshal(raw, &fields) == nil {
-		s.radioStation = personalRadioStation(fields.RadioStation, fields.StationName, fields.MusicService, fields.MusicServiceName, fields.OriginURL)
+		s.radioStation = listenBrainzRadioStation(fields.RadioStation, fields.StationName, fields.MusicService, fields.MusicServiceName, fields.OriginURL)
 		for _, field := range []json.RawMessage{fields.MediaPlayer, fields.SubmissionClient} {
 			var name string
 			if json.Unmarshal(field, &name) == nil && strings.EqualFold(strings.TrimSpace(name), "Lounge24 Radio") {
@@ -336,7 +336,7 @@ func (c *listenBrainzClient) lookupFresh(ctx context.Context, username string) (
 		currentBudget = min(currentBudget, time.Until(deadline)/3)
 	}
 	currentCtx, cancelCurrent := context.WithTimeout(ctx, currentBudget)
-	listens, currentErr := c.getPlayingNow(currentCtx, username, false)
+	listens, currentErr := c.getPlayingNow(currentCtx, username)
 	cancelCurrent()
 	if currentErr == nil && len(listens) > 0 {
 		return listens, true, false, nil
@@ -403,20 +403,16 @@ func listenBrainzFailureReason(err error) string {
 	return "network_error"
 }
 
-func (c *listenBrainzClient) get(ctx context.Context, username, endpoint string) ([]listenBrainzListen, error) {
-	return c.getListens(ctx, username, endpoint, false)
-}
-
-func (c *listenBrainzClient) getPlayingNow(ctx context.Context, username string, requireLiveFlag bool) ([]listenBrainzListen, error) {
-	listens, err := c.getListens(ctx, username, "playing-now", requireLiveFlag)
+func (c *listenBrainzClient) getPlayingNow(ctx context.Context, username string) ([]listenBrainzListen, error) {
+	listens, err := c.get(ctx, username, "playing-now")
 	if err != nil && ctx.Err() == nil && retryableListenBrainzError(err) {
 		// Retry once within the caller's original budget and shared rate limit.
-		return c.getListens(ctx, username, "playing-now", requireLiveFlag)
+		return c.get(ctx, username, "playing-now")
 	}
 	return listens, err
 }
 
-func (c *listenBrainzClient) getListens(ctx context.Context, username, endpoint string, requireLiveFlag bool) ([]listenBrainzListen, error) {
+func (c *listenBrainzClient) get(ctx context.Context, username, endpoint string) ([]listenBrainzListen, error) {
 	select {
 	case c.gate <- struct{}{}:
 		defer func() { <-c.gate }()
@@ -478,17 +474,13 @@ func (c *listenBrainzClient) getListens(ctx context.Context, username, endpoint 
 	}
 	var data struct {
 		Payload *struct {
-			Listens    []listenBrainzListen `json:"listens"`
-			PlayingNow json.RawMessage      `json:"playing_now"`
+			Listens []listenBrainzListen `json:"listens"`
 		} `json:"payload"`
 	}
 	if json.Unmarshal(raw, &data) != nil || data.Payload == nil || data.Payload.Listens == nil {
 		return nil, errListenBrainzData
 	}
 	if len(data.Payload.Listens) > 1 {
-		return nil, errListenBrainzData
-	}
-	if requireLiveFlag && len(data.Payload.Listens) > 0 && string(data.Payload.PlayingNow) != "true" {
 		return nil, errListenBrainzData
 	}
 	for _, listen := range data.Payload.Listens {
@@ -530,4 +522,48 @@ func (c *listenBrainzClient) observeRate(res *http.Response, now time.Time) {
 			postpone(res.Header.Get("Retry-After"))
 		}
 	}
+}
+
+// ListenBrainz permits extra client fields, but does not define a standard
+// station field. Treat explicit station names as client assertions. Generic
+// music-service metadata and origin URLs alone aren't proof of radio playback,
+// except for known radio services. Never fetch or expose a client-submitted URL.
+func listenBrainzRadioStation(station, stationName, service, serviceName, origin json.RawMessage) string {
+	decode := func(field json.RawMessage) string {
+		var value string
+		_ = json.Unmarshal(field, &value)
+		return value
+	}
+	for _, field := range []json.RawMessage{station, stationName} {
+		label := cleanTerminalText(decode(field))
+		if label != "" && !strings.Contains(label, "://") {
+			return truncateUTF8Bytes(label, 80)
+		}
+	}
+	classify := func(host string) string {
+		host = strings.ToLower(strings.TrimSuffix(host, "."))
+		switch {
+		case host == "somafm.com" || strings.HasSuffix(host, ".somafm.com"):
+			return "SomaFM"
+		case host == "radioparadise.com" || strings.HasSuffix(host, ".radioparadise.com"):
+			return "Radio Paradise"
+		default:
+			return ""
+		}
+	}
+	// music_service is normally the provider's bare canonical domain.
+	if station := classify(strings.TrimSpace(decode(service))); station != "" {
+		return station
+	}
+	// Some clients submit the documented display name instead of a domain.
+	switch strings.ToLower(strings.TrimSpace(decode(serviceName))) {
+	case "somafm":
+		return "SomaFM"
+	case "radio paradise":
+		return "Radio Paradise"
+	}
+	if u, err := url.Parse(decode(origin)); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.User == nil {
+		return classify(u.Hostname())
+	}
+	return ""
 }
