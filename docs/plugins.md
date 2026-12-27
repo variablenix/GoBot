@@ -42,8 +42,8 @@ Plugins are enabled or disabled under plugins.<name>.enabled in config.yaml.
 - docker: Docker Hub image metadata lookup
 - status: public website HTTP status/response time, or local bot connection, uptime, and counters
 - xkcd: latest or numbered XKCD comics
-- listenbrainz: current or recently played ListenBrainz tracks (keyless)
-- radio: personal live radio via ListenBrainz, plus the direct Lounge24 feed (keyless)
+- listenbrainz: current or recently played regular ListenBrainz tracks (keyless)
+- radio: live radio identified in ListenBrainz now-playing data (keyless)
 - cats: short cat facts
 - eightball: customizable Magic 8-Ball answers
 - doobie: 3-2-1 smoke countdown with `!doobie`, `!420`, `$doobie`, or `$420`
@@ -823,38 +823,26 @@ search.
 
 Use `!radio` with your saved ListenBrainz username, or `!radio <username>` for
 a one-off lookup that does not change your saved default. It shows the
-current ListenBrainz track and identifies the station when possible.
-It works with third-party stations: the submitting
+current track only when ListenBrainz also identifies a radio station.
+For third-party stations, the submitting
 client can provide a `radio_station` or `station_name` field in
 `track_metadata.additional_info`. These are optional client fields, not
 standard ListenBrainz fields. GoBot can also recognize SomaFM and Radio
 Paradise from their domains in `music_service` or `origin_url`, or from
 their names in `music_service_name`.
 
-GoBot never requests or shares those source URLs. If the player only sends
-completed plays, `!radio` explains there is no live update without presenting
-history as live. If the player (for example, Navidrome) sends a current track
-without recognizable station metadata, GoBot shows that track as
-`[Station not reported]`. GoBot shows a Lounge24 station submission as a
-broadcast and does not claim that the user is listening.
-`!np` still shows current or last-played tracks as before.
-`!radio` respects the `listenbrainz` opt-out as well as the `radio` opt-out.
-
-## Lounge24 Radio
-
-Use `!l24` or `!lounge24` in a channel or PM to see the station's current track and open the
-[Lounge24 Radio player](https://radio.aklein.studio/public/lounge24_radio).
-The command takes no arguments and reads the station's public
-[AzuraCast now-playing metadata](https://azuracast.com/docs/developers/now-playing-data/#standard-now-playing-api).
-It does not open the audio stream, use ListenBrainz, or need an account or key.
-GoBot briefly shares results across networks to limit requests. If the station
-reports that it is offline, or the track cannot be checked, the reply still
-includes the station link and does not show an old track as live.
+GoBot never requests or shares those source URLs. If ListenBrainz has no live
+update or only an untagged track, `!radio` gives a light “Did you forget to
+tune in?” prompt instead of showing listening history or a potentially
+unrelated library track. A radio page visible in the player does not, by itself, tell
+ListenBrainz which station is playing. Lounge24 works like any other station
+when the user's player reports it. Its station-wide scrobbler update does not
+count as the user's playback.
+`!np` shows current or last-played regular tracks, not identified radio.
 
 The `radio` plugin is enabled by default. Set `plugins.radio.enabled: false`
-or use a `radio: false` channel override to disable all three radio commands
-independently of `!np`. Disabling ListenBrainz does not disable `!l24` or
-`!lounge24`.
+or use a `radio: false` channel override to disable `!radio` independently of
+`!np`. `!radio` also respects the `listenbrainz` opt-out.
 
 ## ListenBrainz
 
@@ -878,15 +866,13 @@ network, for your authenticated account (or your nickname when unauthenticated):
 !last
 ~~~
 
-The response reports the current track, falling back to the most recently
-played track, with a ListenBrainz profile link when it fits one IRC line.
-If `track_metadata.additional_info.media_player` or `submission_client` is
-`Lounge24 Radio` (case-insensitive, ignoring surrounding whitespace), the reply
-includes the fixed ASCII label `[Lounge24 Radio]` before the username. This uses
-the listen's submitted source metadata, never its title, artist, username, or
-URLs. Other sources keep their existing output. The label does not change
-`is listening to` for current tracks or `last played` for history; absent or
-malformed optional source metadata is ignored without failing the lookup.
+The response reports the current regular track, falling back to the most recent
+listen, with a profile link when it fits one IRC line. If that entry is
+identified as internet radio or a Lounge24 broadcast, GoBot explains that it
+is not a regular track and omits the title and artist. It does not search
+older history to replace that entry. Identification uses the submitted source
+metadata, never guesses from the title or artist. Absent or malformed source
+metadata cannot distinguish radio from a regular track.
 An empty recent history is reported explicitly. If the optional now-playing
 endpoint fails or stalls, GoBot still tries recent listens and marks the result
 `now playing unavailable` rather than claiming it is current. The first request

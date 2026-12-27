@@ -33,6 +33,8 @@ func personalRadioReply(t *testing.T, p *Radio, config bot.Config, m bot.Message
 }
 
 func TestPersonalRadioLiveOnly(t *testing.T) {
+	const noStation = "No radio signal yet. Did you forget to tune in?"
+	const broadcastOnly = noPersonalRadioReply + " Lounge24 only sent a broadcast update."
 	for _, tc := range []struct {
 		name, body, want string
 		status, calls    int
@@ -41,14 +43,18 @@ func TestPersonalRadioLiveOnly(t *testing.T) {
 		{"radio domain", personalRadioFixture(`{"music_service":"somafm.com"}`), "[SomaFM]", 200, 1},
 		{"radio origin", personalRadioFixture(`{"origin_url":"https://stream.radioparadise.com/rock"}`), "[Radio Paradise]", 200, 1},
 		{"radio service name", personalRadioFixture(`{"music_service_name":" Radio Paradise "}`), "[Radio Paradise]", 200, 1},
+		{"player-reported Lounge24", personalRadioFixture(`{"submission_client":"Example Player","station_name":"Lounge24 Radio"}`),
+			`[Lounge24 Radio] music_fan is listening to "Example Song" by Example Artist`, 200, 1},
+		{"jazz station with player metadata", personalRadioFixture(`{"media_player":"Feishin","station_name":"Example Jazz Radio"}`),
+			`[Example Jazz Radio] music_fan is listening to "Example Song" by Example Artist`, 200, 1},
 		{"Navidrome without station", personalRadioFixture(`{"artist_mbids":[],"artist_names":["Example Artist"],"duration_ms":180000,"submission_client":"navidrome","submission_client_version":"1.0","tracknumber":4}`),
-			`[Station not reported] music_fan is listening to "Example Song" by Example Artist`, 200, 1},
-		{"on-demand source", personalRadioFixture(`{"music_service_name":"Spotify","music_service":"spotify.com","origin_url":"https://open.spotify.com/track/test","station_name":false}`), "[Station not reported]", 200, 1},
-		{"lookalike", personalRadioFixture(`{"origin_url":"https://somafm.com.other.example/live","music_service_name":"Unofficial SomaFM clone"}`), "[Station not reported]", 200, 1},
-		{"station URL is not its name", personalRadioFixture(`{"radio_station":"https://station.example/?token=secret"}`), "[Station not reported]", 200, 1},
-		{"station scrobbler", personalRadioFixture(`{"submission_client":"Lounge24 Radio"}`),
-			`[Lounge24 Radio broadcast; personal playback unconfirmed] "Example Song" by Example Artist`, 200, 1},
-		{"no active track", lbEmptyFixture, "no live playback update", 200, 1},
+			noStation, 200, 1},
+		{"on-demand source", personalRadioFixture(`{"music_service_name":"Spotify","music_service":"spotify.com","origin_url":"https://open.spotify.com/track/test","station_name":false}`), noStation, 200, 1},
+		{"lookalike", personalRadioFixture(`{"origin_url":"https://somafm.com.other.example/live","music_service_name":"Unofficial SomaFM clone"}`), noStation, 200, 1},
+		{"station URL is not its name", personalRadioFixture(`{"radio_station":"https://station.example/?token=secret"}`), noStation, 200, 1},
+		{"station scrobbler", personalRadioFixture(`{"submission_client":"Lounge24 Radio","station_name":"Lounge24 Radio"}`), broadcastOnly, 200, 1},
+		{"no active track", lbEmptyFixture, noStation, 200, 1},
+		{"Feishin radio without a submitted entry", `{"payload":{"playing_now":true,"listens":[]}}`, noStation, 200, 1},
 		{"invalid live flag", strings.Replace(lbCurrentFixture, "true", "false", 1), "temporarily unavailable", 200, 2},
 		{"temporarily unavailable", `{}`, "temporarily unavailable", 502, 2},
 		{"rate limited", `{}`, "rate limit reached", 429, 1},
@@ -73,11 +79,28 @@ func TestPersonalRadioLiveOnly(t *testing.T) {
 					strings.Contains(reply, "last played") || strings.Contains(reply, "token=secret") || strings.ContainsAny(reply, "\u202e\ufe0f") {
 					t.Fatalf("calls=%d, reply=%q; want %d calls and %q", calls, reply, tc.calls, tc.want)
 				}
-				if tc.name == "station scrobbler" && strings.Contains(reply, "is listening to") {
-					t.Fatalf("station broadcast was attributed to the listener: %q", reply)
+				if (tc.want == noStation || tc.want == broadcastOnly) &&
+					(strings.Contains(reply, "Example Song") || strings.Contains(reply, "Example Artist") || strings.Contains(reply, "is listening to")) {
+					t.Fatalf("track without personal station metadata leaked into the radio reply: %q", reply)
+				}
+				if tc.status != 200 && strings.Contains(reply, noStation) {
+					t.Fatalf("upstream failure was reported as no station: %q", reply)
 				}
 			})
 		})
+	}
+}
+
+func TestRadioCommandsExcludeRetiredAliases(t *testing.T) {
+	p := &Radio{}
+	if got := p.Commands(); len(got) != 1 || got[0] != "radio" {
+		t.Fatalf("radio commands = %v, want [radio]", got)
+	}
+	b := &bot.Bot{Config: bot.Config{CommandPrefix: "!"}}
+	for _, cmd := range []string{"!l24", "!LOUNGE24", "!np"} {
+		if p.Handle(b, bot.Message{Nick: "Alice", Target: "#music", IsChannel: true, Text: cmd}) {
+			t.Errorf("radio handled %q", cmd)
+		}
 	}
 }
 
