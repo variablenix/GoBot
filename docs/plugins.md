@@ -822,8 +822,12 @@ search.
 ## Personal radio
 
 Use `!radio` with your saved ListenBrainz username, or `!radio <username>` for
-a one-off lookup that does not change your saved default. It shows the
-current track only when ListenBrainz also identifies a radio station.
+a one-off lookup that does not change your saved default. With no argument,
+GoBot first checks for a fresh [player report](radio-reporter.md) for your
+authenticated IRC account on the current network. A report can name the
+station even when there is no song metadata or ListenBrainz account. If no
+fresh report is available, GoBot uses ListenBrainz and shows the current track
+only when the update also identifies a radio station.
 For third-party stations, the submitting
 client can provide a `radio_station` or `station_name` field in
 `track_metadata.additional_info`. These are optional client fields, not
@@ -842,7 +846,7 @@ count as the user's playback.
 
 The `radio` plugin is enabled by default. Set `plugins.radio.enabled: false`
 or use a `radio: false` channel override to disable `!radio` independently of
-`!np`. `!radio` also respects the `listenbrainz` opt-out.
+`!np`. The ListenBrainz fallback respects the `listenbrainz` opt-out.
 
 ## ListenBrainz
 
