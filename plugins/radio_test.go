@@ -19,9 +19,9 @@ func TestRadioCommandRouting(t *testing.T) {
 		name, command, target, replyTarget, want string
 		channel, handled, fetch                  bool
 	}{
-		{"channel", "!radio", "#music", "#music", "Now playing: Example Set by Example DJ", true, true, true},
-		{"PM", "!RADIO", "Echo", "Alice", "Now playing: Example Set by Example DJ", false, true, true},
-		{"arguments", "!radio music_fan", "#music", "#music", "usage: !radio (no username needed)", true, true, false},
+		{"channel", "!l24", "#music", "#music", "Now playing: Example Set by Example DJ", true, true, true},
+		{"PM", "!LOUNGE24", "Echo", "Alice", "Now playing: Example Set by Example DJ", false, true, true},
+		{"arguments", "!lounge24 music_fan", "#music", "#music", "usage: !lounge24 (no username needed)", true, true, false},
 		{"ListenBrainz command", "!np", "#music", "", "", true, false, false},
 		{"ordinary text", "radio", "#music", "", "", true, false, false},
 	}
@@ -147,7 +147,7 @@ func TestRadioHandlerTimeout(t *testing.T) {
 		sent := make(chan bot.Outgoing, 2)
 		b := &bot.Bot{Config: bot.Config{CommandPrefix: "!"}, Queue: bot.NewQueue(1000, 20, func(m bot.Outgoing) { sent <- m })}
 		start := time.Now()
-		handled := p.Handle(b, bot.Message{Nick: "Alice", Target: "Echo", Text: "!radio"})
+		handled := p.Handle(b, bot.Message{Nick: "Alice", Target: "Echo", Text: "!l24"})
 		elapsed := time.Since(start)
 		b.Queue.Drain(t.Context())
 		if !handled || elapsed != radioTimeout || len(sent) != 1 || (<-sent).Text != formatRadioReply("Alice", radioUnavailable) {
@@ -175,7 +175,7 @@ func TestLiveRadio(t *testing.T) {
 	if err := p.Init(nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	handled := p.Handle(b, bot.Message{Nick: "tester", Target: "#test", IsChannel: true, Text: "!radio"})
+	handled := p.Handle(b, bot.Message{Nick: "tester", Target: "#test", IsChannel: true, Text: "!lounge24"})
 	b.Queue.Drain(t.Context())
 	if !handled || len(sent) != 1 {
 		t.Fatal("expected one radio reply")
