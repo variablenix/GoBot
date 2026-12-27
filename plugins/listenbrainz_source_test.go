@@ -14,7 +14,7 @@ func listenBrainzSourceFixture(info string) string {
 	return `{"payload":{"listens":[{"track_metadata":{"track_name":"Example Song","artist_name":"Example Artist","additional_info":` + info + `}}]}}`
 }
 
-func TestListenBrainzFiltersIdentifiedRadioSources(t *testing.T) {
+func TestListenBrainzLabelsIdentifiedRadioSources(t *testing.T) {
 	for _, test := range []struct {
 		name, info string
 		radio      bool
@@ -26,6 +26,9 @@ func TestListenBrainzFiltersIdentifiedRadioSources(t *testing.T) {
 		{"other field has wrong type", `{"media_player":123,"submission_client":"Lounge24 Radio"}`, true},
 		{"explicit station", `{"station_name":"Example Jazz Radio","media_player":"Feishin"}`, true},
 		{"known radio service", `{"music_service":"somafm.com"}`, true},
+		{"explicit radio station", `{"radio_station":"Example FM"}`, true},
+		{"unsafe station", `{"station_name":"https://private.example/stream?token=secret"}`, false},
+		{"injected label", `{"station_name":"Radio] Fake [Label"}`, false},
 		{"radio URL lookalike", `{"origin_url":"https://somafm.com.example.com/track"}`, false},
 		{"on-demand service", `{"music_service":"spotify.com"}`, false},
 		{"no source", `{}`, false},
@@ -49,12 +52,11 @@ func TestListenBrainzFiltersIdentifiedRadioSources(t *testing.T) {
 				return newPluginResponse(200, listenBrainzSourceFixture(test.info)), nil
 			})
 			reply := listenBrainzReply(t, p, "primary", "listener", "Alice", "!np music_fan")
-			if calls != 1 || strings.Contains(reply, "not a regular track") != test.radio ||
-				strings.Contains(reply, `is listening to "Example Song" by Example Artist`) == test.radio {
+			if calls != 1 || strings.HasPrefix(reply, "🎵 [") != test.radio ||
+				!strings.Contains(reply, `"Example Song" by Example Artist`) {
 				t.Fatalf("wrong source handling: radio=%v calls=%d reply=%q", test.radio, calls, reply)
 			}
-			if (test.radio && (strings.Contains(reply, "Example Song") || strings.Contains(reply, "Example Artist"))) ||
-				strings.Contains(reply, "127.0.0.1") ||
+			if strings.Contains(reply, "private.example") || strings.Contains(reply, "127.0.0.1") ||
 				strings.ContainsAny(reply, "\r\n\x00\x03\u202e\ufe0f") || !utf8.ValidString(reply) {
 				t.Fatalf("source metadata leaked into output: %q", reply)
 			}
@@ -62,7 +64,39 @@ func TestListenBrainzFiltersIdentifiedRadioSources(t *testing.T) {
 	}
 }
 
-func TestListenBrainzRadioFilterAppliesToHistoryAndAliases(t *testing.T) {
+func TestListenBrainzBroadcastHistoryIsNotLive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := newTestListenBrainz(t, nil, func(r *http.Request) (*http.Response, error) {
+			if strings.HasSuffix(r.URL.Path, "/playing-now") {
+				return newPluginResponse(200, strings.Replace(lbCurrentFixture, "true", "false", 1)), nil
+			}
+			return newPluginResponse(200, listenBrainzSourceFixture(`{"submission_client":"Lounge24 Radio","station_name":"Incorrect FM"}`)), nil
+		})
+		reply := listenBrainzReply(t, p, "primary", "listener", "Alice", "!np music_fan")
+		if reply != `🎵 [Lounge24 Radio] Last reported broadcast: "Example Song" by Example Artist — https://listenbrainz.org/user/music_fan/` {
+			t.Fatalf("history mistaken for personal playback or a live broadcast: %q", reply)
+		}
+	})
+}
+
+func TestListenBrainzStationLabels(t *testing.T) {
+	for info, want := range map[string]string{
+		`{"radio_station":"Café\u0003\ufe0f\u202e FM"}`:              "Café FM",
+		`{"origin_url":"https://stream.radioparadise.com/private"}`:  "Radio Paradise",
+		`{"music_service":"somafm.com"}`:                             "SomaFM",
+		`{"station_name":"Lounge24 Radio","media_player":"Feishin"}`: "Lounge24 Radio",
+	} {
+		p := newTestListenBrainz(t, nil, func(*http.Request) (*http.Response, error) {
+			return newPluginResponse(200, listenBrainzSourceFixture(info)), nil
+		})
+		reply := listenBrainzReply(t, p, "primary", "listener", "Alice", "!np music_fan")
+		if reply != "🎵 ["+want+`] music_fan is listening to "Example Song" by Example Artist — https://listenbrainz.org/user/music_fan/` {
+			t.Fatalf("unexpected station reply: %q", reply)
+		}
+	}
+}
+
+func TestListenBrainzRadioHistoryAndAliases(t *testing.T) {
 	for _, command := range (&ListenBrainz{}).Commands() {
 		for _, mode := range []string{"current", "history", "current unavailable"} {
 			t.Run(command+"/"+mode, func(t *testing.T) {
@@ -77,14 +111,14 @@ func TestListenBrainzRadioFilterAppliesToHistoryAndAliases(t *testing.T) {
 						return newPluginResponse(200, listenBrainzSourceFixture(`{"station_name":"Example Jazz Radio"}`)), nil
 					})
 					reply := listenBrainzReply(t, p, "primary", "listener", "Alice", "!"+command+" music_fan")
-					want := listenBrainzRadioRecent
+					want := "last played"
 					if mode == "current" {
-						want = listenBrainzRadioCurrent
+						want = "is listening to"
 					}
-					if !strings.HasPrefix(reply, "🎵 "+want) || strings.Contains(reply, "Example Song") ||
+					if !strings.HasPrefix(reply, "🎵 [Example Jazz Radio] music_fan "+want+` "Example Song" by Example Artist`) ||
 						strings.Contains(reply, "now playing unavailable") != (mode == "current unavailable") ||
 						!strings.Contains(reply, "https://listenbrainz.org/user/music_fan/") {
-						t.Fatalf("radio filtering lost status or exposed a track: %q", reply)
+						t.Fatalf("unexpected radio reply: %q", reply)
 					}
 				})
 			})
@@ -92,7 +126,7 @@ func TestListenBrainzRadioFilterAppliesToHistoryAndAliases(t *testing.T) {
 	}
 }
 
-func TestListenBrainzRadioFilterSurvivesBoundsAndCache(t *testing.T) {
+func TestListenBrainzRadioSurvivesBoundsAndCache(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		calls := 0
 		p := newTestListenBrainz(t, nil, func(*http.Request) (*http.Response, error) {
@@ -114,12 +148,13 @@ func TestListenBrainzRadioFilterSurvivesBoundsAndCache(t *testing.T) {
 		for _, username := range []string{"music_fan", strings.Repeat("音", 64)} {
 			for _, target := range []string{"#music", "#" + strings.Repeat("x", 180)} {
 				reply := formatListenBrainz(target, username, cached, playing, " (default not saved)")
-				if !strings.HasPrefix(reply, "🎵 "+listenBrainzRadioBroadcast) || !utf8.ValidString(reply) ||
+				if !strings.HasPrefix(reply, "🎵 [Lounge24 Radio] Now broadcasting: ") || !utf8.ValidString(reply) ||
+					!strings.HasSuffix(reply, " (default not saved)") ||
 					len("PRIVMSG "+target+" :"+reply+"\r\n") > 512 || strings.ContainsAny(reply, "\r\n\x00\x03\ufe0f\u200d\u202e") {
-					t.Fatalf("unsafe or truncated station warning: %q", reply)
+					t.Fatalf("unsafe or truncated broadcast: %q", reply)
 				}
 				if username == "music_fan" && !strings.Contains(reply, "https://listenbrainz.org/user/music_fan/") {
-					t.Fatal("radio warning displaced the canonical profile URL")
+					t.Fatal("broadcast displaced the canonical profile URL")
 				}
 			}
 		}
@@ -152,7 +187,8 @@ func TestListenBrainzLounge24SourceRefreshDoesNotStick(t *testing.T) {
 		first := listenBrainzReply(t, p, "primary", "listener", "Alice", "!np music_fan")
 		time.Sleep(5 * time.Second)
 		second := listenBrainzReply(t, p, "primary", "listener", "Alice", "!np music_fan")
-		if calls != 2 || !strings.HasPrefix(first, "🎵 "+listenBrainzRadioBroadcast) || !strings.Contains(second, `is listening to "Example Song" by Example Artist`) {
+		if calls != 2 || !strings.HasPrefix(first, `🎵 [Lounge24 Radio] Now broadcasting: "Example Song" by Example Artist`) ||
+			!strings.HasPrefix(second, `🎵 music_fan is listening to "Example Song" by Example Artist`) {
 			t.Fatal("station identification stuck to an unrelated later listen")
 		}
 	})

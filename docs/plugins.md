@@ -42,7 +42,7 @@ Plugins are enabled or disabled under plugins.<name>.enabled in config.yaml.
 - docker: Docker Hub image metadata lookup
 - status: public website HTTP status/response time, or local bot connection, uptime, and counters
 - xkcd: latest or numbered XKCD comics
-- listenbrainz: current or recently played regular ListenBrainz tracks (keyless)
+- listenbrainz: current or recent tracks and internet radio via ListenBrainz (keyless)
 - cats: short cat facts
 - eightball: customizable Magic 8-Ball answers
 - doobie: 3-2-1 smoke countdown with `!doobie`, `!420`, `$doobie`, or `$420`
@@ -840,13 +840,18 @@ network, for your authenticated account (or your nickname when unauthenticated):
 !last
 ~~~
 
-The response reports the current regular track, falling back to the most recent
-listen, with a profile link when it fits one IRC line. If that entry is
-identified as internet radio or a Lounge24 broadcast, GoBot explains that it
-is not a regular track and omits the title and artist. It does not search
-older history to replace that entry. Identification uses the submitted source
-metadata, never guesses from the title or artist. Absent or malformed source
-metadata cannot distinguish radio from a regular track.
+`!np` and its aliases show the current track or, if none is playing, the
+most recent listen. The profile link is included when it fits one IRC line.
+For radio, GoBot displays the title and artist with a station label when
+the player supplies `station_name` or `radio_station` in `additional_info`.
+These are optional client fields. GoBot also recognizes SomaFM and Radio
+Paradise service metadata. A Lounge24 scrobbler entry is labeled
+`Now broadcasting` or `Last reported broadcast`, not personal playback.
+
+GoBot only sees what ListenBrainz reports. It cannot detect streams the
+player does not submit, and it never guesses a station from a song title.
+Untagged listens keep the ordinary track format.
+
 An empty recent history is reported explicitly. If the optional now-playing
 endpoint fails or stalls, GoBot still tries recent listens and marks the result
 `now playing unavailable` rather than claiming it is current. The first request
