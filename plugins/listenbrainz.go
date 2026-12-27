@@ -24,12 +24,6 @@ import (
 
 const listenBrainzBucket = "listenbrainz"
 
-const (
-	listenBrainzRadioBroadcast = "ListenBrainz reports a station broadcast, not a regular track"
-	listenBrainzRadioCurrent   = "The current ListenBrainz entry is internet radio, not a regular track"
-	listenBrainzRadioRecent    = "The latest ListenBrainz entry is internet radio, not a regular track"
-)
-
 var (
 	errListenBrainzUser = errors.New("ListenBrainz user not found")
 	errListenBrainzRate = errors.New("ListenBrainz rate limited")
@@ -49,7 +43,7 @@ func (p *ListenBrainz) Commands() []string {
 	return []string{"listenbrainz", "lb", "np", "last", "lastfm"}
 }
 func (p *ListenBrainz) Help() string {
-	return "!listenbrainz [username] — current or last-played regular track; aliases: !lb, !np, !last, !lastfm"
+	return "!listenbrainz [username] — current or recent track or radio broadcast; aliases: !lb, !np, !last, !lastfm"
 }
 func (p *ListenBrainz) Init(c bot.PluginConfig, db *storage.DB) error {
 	p.db = db
@@ -191,20 +185,23 @@ func formatListenBrainz(target, username string, listens []listenBrainzListen, p
 	text := cleanTerminalText(username) + " has no recent listens"
 	if len(listens) > 0 {
 		metadata := listens[0].Metadata
-		switch {
-		case metadata.Source.lounge24:
-			text = listenBrainzRadioBroadcast
-		case metadata.Source.radioStation != "" && playing:
-			text = listenBrainzRadioCurrent
-		case metadata.Source.radioStation != "":
-			text = listenBrainzRadioRecent
-		default:
+		track := fmt.Sprintf("%q by %s", cleanTerminalText(metadata.Track), cleanTerminalText(metadata.Artist))
+		if metadata.Source.lounge24 {
+			// The station publishes its own feed, not evidence of personal playback.
+			status := "Last reported broadcast"
+			if playing {
+				status = "Now broadcasting"
+			}
+			text = "[Lounge24 Radio] " + status + ": " + track
+		} else {
 			status := "last played"
 			if playing {
 				status = "is listening to"
 			}
-			text = fmt.Sprintf("%s %s %q by %s", cleanTerminalText(username), status,
-				cleanTerminalText(metadata.Track), cleanTerminalText(metadata.Artist))
+			text = cleanTerminalText(username) + " " + status + " " + track
+			if station := metadata.Source.radioStation; station != "" {
+				text = "[" + station + "] " + text
+			}
 		}
 	}
 	return boundListenBrainzReply(target, username, "🎵 "+text, suffix)
@@ -474,7 +471,8 @@ func (c *listenBrainzClient) get(ctx context.Context, username, endpoint string)
 	}
 	var data struct {
 		Payload *struct {
-			Listens []listenBrainzListen `json:"listens"`
+			Listens    []listenBrainzListen `json:"listens"`
+			PlayingNow *bool                `json:"playing_now"`
 		} `json:"payload"`
 	}
 	if json.Unmarshal(raw, &data) != nil || data.Payload == nil || data.Payload.Listens == nil {
@@ -482,6 +480,9 @@ func (c *listenBrainzClient) get(ctx context.Context, username, endpoint string)
 	}
 	if len(data.Payload.Listens) > 1 {
 		return nil, errListenBrainzData
+	}
+	if endpoint == "playing-now" && data.Payload.PlayingNow != nil && !*data.Payload.PlayingNow {
+		return nil, nil
 	}
 	for _, listen := range data.Payload.Listens {
 		if cleanTerminalText(listen.Metadata.Track) == "" || cleanTerminalText(listen.Metadata.Artist) == "" {
@@ -536,7 +537,7 @@ func listenBrainzRadioStation(station, stationName, service, serviceName, origin
 	}
 	for _, field := range []json.RawMessage{station, stationName} {
 		label := cleanTerminalText(decode(field))
-		if label != "" && !strings.Contains(label, "://") {
+		if label != "" && !strings.ContainsAny(label, "[]/\\@?#") {
 			return truncateUTF8Bytes(label, 80)
 		}
 	}
