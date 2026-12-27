@@ -24,6 +24,12 @@ import (
 
 const listenBrainzBucket = "listenbrainz"
 
+const (
+	listenBrainzRadioBroadcast = "ListenBrainz reports a station broadcast, not a regular track"
+	listenBrainzRadioCurrent   = "The current ListenBrainz entry is internet radio, not a regular track"
+	listenBrainzRadioRecent    = "The latest ListenBrainz entry is internet radio, not a regular track"
+)
+
 var (
 	errListenBrainzUser = errors.New("ListenBrainz user not found")
 	errListenBrainzRate = errors.New("ListenBrainz rate limited")
@@ -43,7 +49,7 @@ func (p *ListenBrainz) Commands() []string {
 	return []string{"listenbrainz", "lb", "np", "last", "lastfm"}
 }
 func (p *ListenBrainz) Help() string {
-	return "!listenbrainz [username] — current or last-played ListenBrainz track; aliases: !lb, !np, !last, !lastfm (no API key)"
+	return "!listenbrainz [username] — current or last-played regular track; aliases: !lb, !np, !last, !lastfm (use !radio for live radio)"
 }
 func (p *ListenBrainz) Init(c bot.PluginConfig, db *storage.DB) error {
 	p.db = db
@@ -184,15 +190,21 @@ func formatListenBrainz(target, username string, listens []listenBrainzListen, p
 	// bidi formatting from untrusted music metadata. Never render supplied URLs.
 	text := cleanTerminalText(username) + " has no recent listens"
 	if len(listens) > 0 {
-		status := "last played"
-		if playing {
-			status = "is listening to"
-		}
-		text = fmt.Sprintf("%s %s %q by %s", cleanTerminalText(username), status,
-			cleanTerminalText(listens[0].Metadata.Track), cleanTerminalText(listens[0].Metadata.Artist))
-		if listens[0].Metadata.Source.lounge24 {
-			// A fixed ASCII label is terminal-safe and survives title truncation.
-			text = "[Lounge24 Radio] " + text
+		metadata := listens[0].Metadata
+		switch {
+		case metadata.Source.lounge24:
+			text = listenBrainzRadioBroadcast
+		case metadata.Source.radioStation != "" && playing:
+			text = listenBrainzRadioCurrent
+		case metadata.Source.radioStation != "":
+			text = listenBrainzRadioRecent
+		default:
+			status := "last played"
+			if playing {
+				status = "is listening to"
+			}
+			text = fmt.Sprintf("%s %s %q by %s", cleanTerminalText(username), status,
+				cleanTerminalText(metadata.Track), cleanTerminalText(metadata.Artist))
 		}
 	}
 	return boundListenBrainzReply(target, username, "🎵 "+text, suffix)

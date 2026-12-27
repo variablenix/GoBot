@@ -13,7 +13,10 @@ import (
 	"github.com/variablenix/GoBot/storage"
 )
 
-const personalRadioTimeout = 5 * time.Second
+const (
+	personalRadioTimeout = 5 * time.Second
+	noPersonalRadioReply = "No radio signal yet. Did you forget to tune in? If you're already listening, your player hasn't reported the station."
+)
 
 func (p *Radio) handlePersonalRadio(b *bot.Bot, m bot.Message, args string) {
 	target := m.ReplyTarget()
@@ -62,24 +65,25 @@ func (p *Radio) handlePersonalRadio(b *bot.Bot, m bot.Message, args string) {
 		return
 	}
 	if len(listens) == 0 {
-		b.Send(target, boundListenBrainzReply(target, username, "ListenBrainz has no live playback update for "+cleanTerminalText(username), ""))
+		b.Send(target, boundListenBrainzReply(target, username, noPersonalRadioReply, ""))
 		return
 	}
 	metadata := listens[0].Metadata
-	track := fmt.Sprintf("%q by %s", cleanTerminalText(metadata.Track), cleanTerminalText(metadata.Artist))
-	var reply string
-	switch {
-	case metadata.Source.lounge24:
-		// The station's own scrobbler reports that the broadcast is live,
-		// even if this user isn't listening to it.
-		reply = "[Lounge24 Radio broadcast; personal playback unconfirmed] " + track
-	case metadata.Source.radioStation == "":
-		// A listening client may report a track with no radio metadata at
-		// all. Show the live ListenBrainz track, not a guessed station.
-		reply = "[Station not reported] " + cleanTerminalText(username) + " is listening to " + track
-	default:
-		reply = "[" + metadata.Source.radioStation + "] " + cleanTerminalText(username) + " is listening to " + track
+	if metadata.Source.lounge24 {
+		// The station's own scrobbler reports the broadcast, not whether
+		// the requesting user has tuned in.
+		b.Send(target, boundListenBrainzReply(target, username,
+			noPersonalRadioReply+" Lounge24 only sent a broadcast update.", ""))
+		return
 	}
+	if metadata.Source.radioStation == "" {
+		// The account's current track may be from a different player or
+		// a library session. Without a radio source, don't show it here.
+		b.Send(target, boundListenBrainzReply(target, username, noPersonalRadioReply, ""))
+		return
+	}
+	reply := fmt.Sprintf("[%s] %s is listening to %q by %s", metadata.Source.radioStation, cleanTerminalText(username),
+		cleanTerminalText(metadata.Track), cleanTerminalText(metadata.Artist))
 	b.Send(target, boundListenBrainzReply(target, username, reply, ""))
 }
 
