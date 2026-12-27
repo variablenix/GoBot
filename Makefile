@@ -1,6 +1,9 @@
 build:
 	mkdir -p bin
 	go build -o bin/irc-bot ./cmd/irc-bot
+radio-reporter:
+	mkdir -p bin
+	go build -o bin/radio-reporter ./cmd/radio-reporter
 run:
 	go run ./cmd/irc-bot
 test:
