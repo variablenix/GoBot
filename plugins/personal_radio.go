@@ -66,26 +66,28 @@ func (p *Radio) handlePersonalRadio(b *bot.Bot, m bot.Message, args string) {
 		return
 	}
 	metadata := listens[0].Metadata
-	if metadata.Source.lounge24 {
+	track := fmt.Sprintf("%q by %s", cleanTerminalText(metadata.Track), cleanTerminalText(metadata.Artist))
+	var reply string
+	switch {
+	case metadata.Source.lounge24:
 		// The station's own scrobbler reports that the broadcast is live,
 		// even if this user isn't listening to it.
-		b.Send(target, "Lounge24 reported a live track, but that does not confirm your playback; use "+prefix+"l24 for its live feed")
-		return
+		reply = "[Lounge24 Radio broadcast; personal playback unconfirmed] " + track
+	case metadata.Source.radioStation == "":
+		// A listening client may report a track with no radio metadata at
+		// all. Show the live ListenBrainz track, not a guessed station.
+		reply = "[Station not reported] " + cleanTerminalText(username) + " is listening to " + track
+	default:
+		reply = "[" + metadata.Source.radioStation + "] " + cleanTerminalText(username) + " is listening to " + track
 	}
-	if metadata.Source.radioStation == "" {
-		b.Send(target, "ListenBrainz reports a current track but no radio station; use "+prefix+"np to see the track")
-		return
-	}
-	reply := fmt.Sprintf("[%s] %s is listening to %q by %s", metadata.Source.radioStation, cleanTerminalText(username),
-		cleanTerminalText(metadata.Track), cleanTerminalText(metadata.Artist))
 	b.Send(target, boundListenBrainzReply(target, username, reply, ""))
 }
 
 // ListenBrainz permits extra client fields, but does not define a standard
 // station field. Treat explicit station names as client assertions. Generic
-// music-service and origin URLs alone aren't proof of radio playback, except
-// for known radio services. Never fetch or expose a client-submitted URL.
-func personalRadioStation(station, stationName, service, origin json.RawMessage) string {
+// music-service metadata and origin URLs alone aren't proof of radio playback,
+// except for known radio services. Never fetch or expose a client-submitted URL.
+func personalRadioStation(station, stationName, service, serviceName, origin json.RawMessage) string {
 	decode := func(field json.RawMessage) string {
 		var value string
 		_ = json.Unmarshal(field, &value)
@@ -111,6 +113,13 @@ func personalRadioStation(station, stationName, service, origin json.RawMessage)
 	// music_service is normally the provider's bare canonical domain.
 	if station := classify(strings.TrimSpace(decode(service))); station != "" {
 		return station
+	}
+	// Some clients submit the documented display name instead of a domain.
+	switch strings.ToLower(strings.TrimSpace(decode(serviceName))) {
+	case "somafm":
+		return "SomaFM"
+	case "radio paradise":
+		return "Radio Paradise"
 	}
 	if u, err := url.Parse(decode(origin)); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.User == nil {
 		return classify(u.Hostname())
