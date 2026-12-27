@@ -25,25 +25,39 @@ const (
 
 var sharedRadio = newRadioClient(nil)
 
-type Radio struct{ client *radioClient }
+type Radio struct {
+	client *radioClient
+	lb     *listenBrainzClient
+	db     *storage.DB
+}
 
 func (*Radio) Name() string       { return "radio" }
-func (*Radio) Commands() []string { return []string{"radio"} }
+func (*Radio) Commands() []string { return []string{"radio", "l24", "lounge24"} }
 func (*Radio) Help() string {
-	return "!radio — show what's playing on Lounge24 Radio and link to the station"
+	return "!radio [ListenBrainz username] — your current radio stream; !l24 or !lounge24 — what's live on Lounge24 Radio (no username)"
 }
-func (p *Radio) Init(bot.PluginConfig, *storage.DB) error {
+func (p *Radio) Init(_ bot.PluginConfig, db *storage.DB) error {
 	p.client = sharedRadio
+	p.lb = sharedListenBrainz
+	p.db = db
 	return nil
 }
 
 func (p *Radio) Handle(b *bot.Bot, m bot.Message) bool {
 	cmd, args, ok := bot.IsCommand(m, b.Config.CommandPrefix)
-	if !ok || cmd != "radio" {
+	if !ok {
+		return false
+	}
+	switch cmd {
+	case "radio":
+		p.handlePersonalRadio(b, m, args)
+		return true
+	case "l24", "lounge24":
+	default:
 		return false
 	}
 	if args != "" {
-		b.Send(m.ReplyTarget(), "usage: "+b.Config.CommandPrefix+"radio (no username needed)")
+		b.Send(m.ReplyTarget(), "usage: "+b.Config.CommandPrefix+cmd+" (no username needed)")
 		return true
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), radioTimeout)

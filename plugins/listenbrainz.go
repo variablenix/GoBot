@@ -149,18 +149,24 @@ type listenBrainzListen struct {
 	} `json:"track_metadata"`
 }
 
-type listenBrainzSource struct{ lounge24 bool }
+type listenBrainzSource struct {
+	lounge24     bool
+	radioStation string
+}
 
 func (s *listenBrainzSource) UnmarshalJSON(raw []byte) error {
 	*s = listenBrainzSource{}
 	var fields struct {
 		MediaPlayer      json.RawMessage `json:"media_player"`
 		SubmissionClient json.RawMessage `json:"submission_client"`
+		RadioStation     json.RawMessage `json:"radio_station"`
+		StationName      json.RawMessage `json:"station_name"`
+		MusicService     json.RawMessage `json:"music_service"`
+		OriginURL        json.RawMessage `json:"origin_url"`
 	}
-	// Source fields are optional. Ignore malformed types without turning a
-	// previously valid track into an API failure. Retain only a value flag so
-	// cached results have no shared mutable metadata or supplied URLs.
+	// Ignore malformed optional fields, and retain neither raw JSON nor URLs.
 	if json.Unmarshal(raw, &fields) == nil {
+		s.radioStation = personalRadioStation(fields.RadioStation, fields.StationName, fields.MusicService, fields.OriginURL)
 		for _, field := range []json.RawMessage{fields.MediaPlayer, fields.SubmissionClient} {
 			var name string
 			if json.Unmarshal(field, &name) == nil && strings.EqualFold(strings.TrimSpace(name), "Lounge24 Radio") {
@@ -317,12 +323,7 @@ func (c *listenBrainzClient) lookupFresh(ctx context.Context, username string) (
 		currentBudget = min(currentBudget, time.Until(deadline)/3)
 	}
 	currentCtx, cancelCurrent := context.WithTimeout(ctx, currentBudget)
-	listens, currentErr := c.get(currentCtx, username, "playing-now")
-	if currentErr != nil && currentCtx.Err() == nil && retryableListenBrainzError(currentErr) {
-		// Retry once inside the original current-track budget, not after the
-		// history lookup. Every attempt still honors the shared provider gate.
-		listens, currentErr = c.get(currentCtx, username, "playing-now")
-	}
+	listens, currentErr := c.getPlayingNow(currentCtx, username, false)
 	cancelCurrent()
 	if currentErr == nil && len(listens) > 0 {
 		return listens, true, false, nil
@@ -390,6 +391,19 @@ func listenBrainzFailureReason(err error) string {
 }
 
 func (c *listenBrainzClient) get(ctx context.Context, username, endpoint string) ([]listenBrainzListen, error) {
+	return c.getListens(ctx, username, endpoint, false)
+}
+
+func (c *listenBrainzClient) getPlayingNow(ctx context.Context, username string, requireLiveFlag bool) ([]listenBrainzListen, error) {
+	listens, err := c.getListens(ctx, username, "playing-now", requireLiveFlag)
+	if err != nil && ctx.Err() == nil && retryableListenBrainzError(err) {
+		// Retry once within the caller's original budget and shared rate limit.
+		return c.getListens(ctx, username, "playing-now", requireLiveFlag)
+	}
+	return listens, err
+}
+
+func (c *listenBrainzClient) getListens(ctx context.Context, username, endpoint string, requireLiveFlag bool) ([]listenBrainzListen, error) {
 	select {
 	case c.gate <- struct{}{}:
 		defer func() { <-c.gate }()
@@ -451,13 +465,17 @@ func (c *listenBrainzClient) get(ctx context.Context, username, endpoint string)
 	}
 	var data struct {
 		Payload *struct {
-			Listens []listenBrainzListen `json:"listens"`
+			Listens    []listenBrainzListen `json:"listens"`
+			PlayingNow json.RawMessage      `json:"playing_now"`
 		} `json:"payload"`
 	}
 	if json.Unmarshal(raw, &data) != nil || data.Payload == nil || data.Payload.Listens == nil {
 		return nil, errListenBrainzData
 	}
 	if len(data.Payload.Listens) > 1 {
+		return nil, errListenBrainzData
+	}
+	if requireLiveFlag && len(data.Payload.Listens) > 0 && string(data.Payload.PlayingNow) != "true" {
 		return nil, errListenBrainzData
 	}
 	for _, listen := range data.Payload.Listens {
