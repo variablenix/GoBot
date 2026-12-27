@@ -39,11 +39,15 @@ func TestPersonalRadioLiveOnly(t *testing.T) {
 	}{
 		{"third-party station", personalRadioFixture(`{"station_name":"Metal \u202eFM\ufe0f","origin_url":"https://stream.example/live?token=secret"}`), `[Metal FM] music_fan is listening to "Example Song" by Example Artist`, 200, 1},
 		{"radio domain", personalRadioFixture(`{"music_service":"somafm.com"}`), "[SomaFM]", 200, 1},
-		{"radio origin", personalRadioFixture(`{"origin_url":"https://stream.radioparadise.com/rock"` + `}`), "[Radio Paradise]", 200, 1},
-		{"no station", personalRadioFixture(`{"music_service":"spotify.com","origin_url":"https://open.spotify.com/track/test","station_name":false}`), "current track but no radio station", 200, 1},
-		{"lookalike", personalRadioFixture(`{"origin_url":"https://somafm.com.other.example/live"}`), "current track but no radio station", 200, 1},
-		{"station URL is not its name", personalRadioFixture(`{"radio_station":"https://station.example/?token=secret"}`), "current track but no radio station", 200, 1},
-		{"station scrobbler", personalRadioFixture(`{"submission_client":"Lounge24 Radio"}`), "does not confirm your playback; use !l24", 200, 1},
+		{"radio origin", personalRadioFixture(`{"origin_url":"https://stream.radioparadise.com/rock"}`), "[Radio Paradise]", 200, 1},
+		{"radio service name", personalRadioFixture(`{"music_service_name":" Radio Paradise "}`), "[Radio Paradise]", 200, 1},
+		{"Navidrome without station", personalRadioFixture(`{"artist_mbids":[],"artist_names":["Example Artist"],"duration_ms":180000,"submission_client":"navidrome","submission_client_version":"1.0","tracknumber":4}`),
+			`[Station not reported] music_fan is listening to "Example Song" by Example Artist`, 200, 1},
+		{"on-demand source", personalRadioFixture(`{"music_service_name":"Spotify","music_service":"spotify.com","origin_url":"https://open.spotify.com/track/test","station_name":false}`), "[Station not reported]", 200, 1},
+		{"lookalike", personalRadioFixture(`{"origin_url":"https://somafm.com.other.example/live","music_service_name":"Unofficial SomaFM clone"}`), "[Station not reported]", 200, 1},
+		{"station URL is not its name", personalRadioFixture(`{"radio_station":"https://station.example/?token=secret"}`), "[Station not reported]", 200, 1},
+		{"station scrobbler", personalRadioFixture(`{"submission_client":"Lounge24 Radio"}`),
+			`[Lounge24 Radio broadcast; personal playback unconfirmed] "Example Song" by Example Artist`, 200, 1},
 		{"no active track", lbEmptyFixture, "no live playback update", 200, 1},
 		{"invalid live flag", strings.Replace(lbCurrentFixture, "true", "false", 1), "temporarily unavailable", 200, 2},
 		{"temporarily unavailable", `{}`, "temporarily unavailable", 502, 2},
@@ -68,6 +72,9 @@ func TestPersonalRadioLiveOnly(t *testing.T) {
 				if calls != tc.calls || !strings.Contains(reply, tc.want) ||
 					strings.Contains(reply, "last played") || strings.Contains(reply, "token=secret") || strings.ContainsAny(reply, "\u202e\ufe0f") {
 					t.Fatalf("calls=%d, reply=%q; want %d calls and %q", calls, reply, tc.calls, tc.want)
+				}
+				if tc.name == "station scrobbler" && strings.Contains(reply, "is listening to") {
+					t.Fatalf("station broadcast was attributed to the listener: %q", reply)
 				}
 			})
 		})

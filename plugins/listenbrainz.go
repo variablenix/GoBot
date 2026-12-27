@@ -162,11 +162,12 @@ func (s *listenBrainzSource) UnmarshalJSON(raw []byte) error {
 		RadioStation     json.RawMessage `json:"radio_station"`
 		StationName      json.RawMessage `json:"station_name"`
 		MusicService     json.RawMessage `json:"music_service"`
+		MusicServiceName json.RawMessage `json:"music_service_name"`
 		OriginURL        json.RawMessage `json:"origin_url"`
 	}
 	// Ignore malformed optional fields, and retain neither raw JSON nor URLs.
 	if json.Unmarshal(raw, &fields) == nil {
-		s.radioStation = personalRadioStation(fields.RadioStation, fields.StationName, fields.MusicService, fields.OriginURL)
+		s.radioStation = personalRadioStation(fields.RadioStation, fields.StationName, fields.MusicService, fields.MusicServiceName, fields.OriginURL)
 		for _, field := range []json.RawMessage{fields.MediaPlayer, fields.SubmissionClient} {
 			var name string
 			if json.Unmarshal(field, &name) == nil && strings.EqualFold(strings.TrimSpace(name), "Lounge24 Radio") {

@@ -822,19 +822,22 @@ search.
 ## Personal radio
 
 Use `!radio` with your saved ListenBrainz username, or `!radio <username>` for
-a one-off lookup that does not change your saved default. It shows a live
-radio track only when ListenBrainz reports current playback and GoBot can
-identify the station. It works with third-party stations: the submitting
+a one-off lookup that does not change your saved default. It shows the
+current ListenBrainz track and identifies the station when possible.
+It works with third-party stations: the submitting
 client can provide a `radio_station` or `station_name` field in
 `track_metadata.additional_info`. These are optional client fields, not
 standard ListenBrainz fields. GoBot can also recognize SomaFM and Radio
-Paradise from their domains in `music_service` or `origin_url`.
+Paradise from their domains in `music_service` or `origin_url`, or from
+their names in `music_service_name`.
 
 GoBot never requests or shares those source URLs. If the player only sends
-completed plays, or reports a track without recognizable station metadata,
-`!radio` explains what is missing; it never presents history as live.
-The Lounge24 station's automatic submission alone does not prove that the
-user is listening. `!np` still shows current or last-played tracks as before.
+completed plays, `!radio` explains there is no live update without presenting
+history as live. If the player (for example, Navidrome) sends a current track
+without recognizable station metadata, GoBot shows that track as
+`[Station not reported]`. GoBot shows a Lounge24 station submission as a
+broadcast and does not claim that the user is listening.
+`!np` still shows current or last-played tracks as before.
 `!radio` respects the `listenbrainz` opt-out as well as the `radio` opt-out.
 
 ## Lounge24 Radio
