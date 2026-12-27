@@ -43,7 +43,6 @@ Plugins are enabled or disabled under plugins.<name>.enabled in config.yaml.
 - status: public website HTTP status/response time, or local bot connection, uptime, and counters
 - xkcd: latest or numbered XKCD comics
 - listenbrainz: current or recently played regular ListenBrainz tracks (keyless)
-- radio: live radio identified in ListenBrainz now-playing data (keyless)
 - cats: short cat facts
 - eightball: customizable Magic 8-Ball answers
 - doobie: 3-2-1 smoke countdown with `!doobie`, `!420`, `$doobie`, or `$420`
@@ -818,35 +817,6 @@ such as `!urban yeet 2`.
 GoBot uses XKCD's official JSON interface and returns the number, title, date,
 and link. The interface supports latest and numbered comics, not full-text
 search.
-
-## Personal radio
-
-Use `!radio` with your saved ListenBrainz username, or `!radio <username>` for
-a one-off lookup that does not change your saved default. With no argument,
-GoBot first checks for a fresh [player report](radio-reporter.md) for your
-authenticated IRC account on the current network. A report can name the
-station even when there is no song metadata or ListenBrainz account. If no
-fresh report is available, GoBot uses ListenBrainz and shows the current track
-only when the update also identifies a radio station.
-For third-party stations, the submitting
-client can provide a `radio_station` or `station_name` field in
-`track_metadata.additional_info`. These are optional client fields, not
-standard ListenBrainz fields. GoBot can also recognize SomaFM and Radio
-Paradise from their domains in `music_service` or `origin_url`, or from
-their names in `music_service_name`.
-
-GoBot never requests or shares those source URLs. If ListenBrainz has no live
-update or only an untagged track, `!radio` gives a light “Did you forget to
-tune in?” prompt instead of showing listening history or a potentially
-unrelated library track. A radio page visible in the player does not, by itself, tell
-ListenBrainz which station is playing. Lounge24 works like any other station
-when the user's player reports it. Its station-wide scrobbler update does not
-count as the user's playback.
-`!np` shows current or last-played regular tracks, not identified radio.
-
-The `radio` plugin is enabled by default. Set `plugins.radio.enabled: false`
-or use a `radio: false` channel override to disable `!radio` independently of
-`!np`. The ListenBrainz fallback respects the `listenbrainz` opt-out.
 
 ## ListenBrainz
 

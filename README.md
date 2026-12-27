@@ -18,8 +18,6 @@ Opengist pastes, local crypto/encoding and port utilities, local acronym
 expansion, and a persistent word-scramble game.
 Current and recent regular tracks use keyless [ListenBrainz lookups](docs/plugins.md#listenbrainz)
 with `!listenbrainz`, `!lb`, `!np`, and `!last`.
-Use [`!radio`](docs/plugins.md#personal-radio) for live radio when the
-ListenBrainz update identifies a station, including Lounge24.
 
 The repository contains example connection settings so you can see the
 configuration shape. Replace them with the networks, channels, identity, and
